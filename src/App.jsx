@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import SetupScreen from './components/SetupScreen';
 import GameScreen from './components/GameScreen';
+import { rememberPlayers } from './lib/savedPlayers';
 
 export default function App() {
   const [isPlaying, setIsPlaying] = useState(() => {
@@ -56,6 +57,7 @@ export default function App() {
 
   // Add Player During Match
   const handleAddPlayer = (name) => {
+    rememberPlayers([name]);
     setPlayers(prev => {
       const maxId = prev.reduce((max, p) => Math.max(max, p.id), 0);
       return [...prev, {
