@@ -14,11 +14,67 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # Computes the next version from the latest v* tag and the commits pushed since then
+  # (Conventional Commits): breaking change -> major, feat -> minor, anything else -> patch.
+  # Then writes it to package.json, commits that to main and tags the commit.
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.commit.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      # On a re-run the tip of main is the release commit, already tagged: nothing to bump
+      - name: Check for an existing release tag
+        id: head
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git tag --points-at HEAD --list 'v[0-9]*' | head -n1)" >> "$GITHUB_OUTPUT"
+      - name: Compute next version
+        id: next
+        if: steps.head.outputs.tag == ''
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          commit_sha: ${{ steps.head.outputs.sha }}
+          default_bump: patch
+          dry_run: true
+      # A push made with GITHUB_TOKEN does not trigger a new workflow run, so this cannot loop
+      - name: Commit version bump and tag
+        id: commit
+        env:
+          VERSION: ${{ steps.next.outputs.new_version }}
+          EXISTING_TAG: ${{ steps.head.outputs.tag }}
+        run: |
+          if [ -n "$EXISTING_TAG" ]; then
+            echo "Already released as $EXISTING_TAG"
+            VERSION="${EXISTING_TAG#v}"
+          elif [ -z "$VERSION" ]; then
+            echo "::error::No version computed"
+            exit 1
+          else
+            yarn version --new-version "$VERSION" --no-git-tag-version
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore(release): v$VERSION"
+            git tag "v$VERSION"
+            git push --atomic origin HEAD:main "v$VERSION"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -44,28 +100,14 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+  # Publishes the GitHub release for the tag created by the version job
   release:
-    needs: build
+    needs: [version, deploy]
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
-      - name: Get version from package.json
-        id: package_version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-      
-      - name: Check if tag exists
-        uses: mukunku/tag-exists-action@v1.4.0
-        id: check_tag
-        with: 
-          tag: 'v${{ steps.package_version.outputs.version }}'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Create Release
-        if: steps.check_tag.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.package_version.outputs.version }}
-          name: Release v${{ steps.package_version.outputs.version }}
+          tag_name: v${{ needs.version.outputs.version }}
+          name: Release v${{ needs.version.outputs.version }}
           generate_release_notes: true
