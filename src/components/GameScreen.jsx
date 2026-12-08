@@ -10,6 +10,7 @@ import PropTypes from 'prop-types';
 import logo from '../assets/logo.jpeg';
 import clsx from 'clsx';
 import pkg from '../../package.json';
+import { loadSavedPlayers, normalizeName } from '../lib/savedPlayers';
 
 export default function GameScreen({ players, gameStartTime, onUpdateScore, onRollbackScore, onUndoSingleEntry, onSetWinner, onResetGame, onRestartMatch, onAddPlayer }) {
     const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -73,12 +74,24 @@ export default function GameScreen({ players, gameStartTime, onUpdateScore, onRo
         }
     };
 
-    const handleAddPlayerSubmit = (e) => {
-        e.preventDefault();
-        onAddPlayer(newPlayerName);
+    const addPlayer = (name) => {
+        onAddPlayer(name);
         setNewPlayerName('');
         setShowAddPlayer(false);
     };
+
+    const handleAddPlayerSubmit = (e) => {
+        e.preventDefault();
+        addPlayer(newPlayerName);
+    };
+
+    // Saved names not already in the match, filtered by what's being typed
+    const nameSuggestions = showAddPlayer
+        ? loadSavedPlayers()
+            .filter(name => !players.some(p => normalizeName(p.name) === normalizeName(name)))
+            .filter(name => normalizeName(name).includes(normalizeName(newPlayerName)))
+            .slice(0, 6)
+        : [];
 
     return (
         <div className="flex flex-col h-screen bg-neutral-900 text-white overflow-hidden">
@@ -168,6 +181,20 @@ export default function GameScreen({ players, gameStartTime, onUpdateScore, onRo
                                         onChange={(e) => setNewPlayerName(e.target.value)}
                                         className="w-full bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-center focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all placeholder:text-slate-600"
                                     />
+                                    {nameSuggestions.length > 0 && (
+                                        <div className="flex flex-wrap justify-center gap-1">
+                                            {nameSuggestions.map(name => (
+                                                <button
+                                                    key={name}
+                                                    type="button"
+                                                    onClick={() => addPlayer(name)}
+                                                    className="max-w-full truncate px-2 py-1 bg-white/5 hover:bg-emerald-500/20 border border-white/10 rounded-full text-xs text-slate-300 transition-colors"
+                                                >
+                                                    {name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                     <div className="flex gap-2">
                                         <button
                                             type="submit"
