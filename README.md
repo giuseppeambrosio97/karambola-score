@@ -78,8 +78,9 @@ Versions are computed automatically on every push to `main`, from the latest `v*
 - `feat:` → minor
 - anything else → patch
 
-The workflow builds the app with that version, deploys it, then creates the tag and the GitHub release.
-The `version` field in `package.json` is a placeholder and must not be bumped by hand.
+The workflow writes that version to `package.json`, commits it to `main` as `chore(release): vX.Y.Z`,
+tags the commit, then builds, deploys and publishes the GitHub release. Do not bump `package.json` by hand,
+and pull `main` after each merge to get the release commit.
 
 ## 🤝 Contributing
 
