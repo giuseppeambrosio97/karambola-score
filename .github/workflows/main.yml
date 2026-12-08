@@ -20,7 +20,7 @@ jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.next.outputs.version }}
+      version: ${{ steps.commit.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout
@@ -28,57 +28,43 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      # On a re-run the tip of main is the release commit, already tagged: nothing to bump
+      - name: Check for an existing release tag
+        id: head
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git tag --points-at HEAD --list 'v[0-9]*' | head -n1)" >> "$GITHUB_OUTPUT"
       - name: Compute next version
         id: next
-        run: |
-          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)
-          if [ -z "$last" ]; then
-            current="0.0.0"
-            range="HEAD"
-          else
-            current="${last#v}"
-            range="$last..HEAD"
-          fi
-
-          # Nothing new since the last tag (e.g. a re-run): rebuild that version as is
-          if [ "$(git rev-list --count "$range")" -eq 0 ]; then
-            echo "No commits since $last: keeping $current"
-            echo "version=$current" >> "$GITHUB_OUTPUT"
-            echo "bump=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          IFS=. read -r major minor patch <<< "$current"
-          subjects=$(git log --format=%s "$range")
-          bodies=$(git log --format=%b "$range")
-
-          if grep -qE '^[a-zA-Z]+(\([^)]*\))?!:' <<< "$subjects" || grep -qE '^BREAKING[ -]CHANGE:' <<< "$bodies"; then
-            major=$((major + 1)); minor=0; patch=0
-          elif grep -qE '^feat(\([^)]*\))?:' <<< "$subjects"; then
-            minor=$((minor + 1)); patch=0
-          else
-            patch=$((patch + 1))
-          fi
-
-          next="$major.$minor.$patch"
-          echo "$current -> $next"
-          echo "version=$next" >> "$GITHUB_OUTPUT"
-          echo "bump=true" >> "$GITHUB_OUTPUT"
+        if: steps.head.outputs.tag == ''
+        uses: mathieudutour/github-tag-action@af99e60ce8132224b8e6ebab5023449fe256ed46 # v7
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          commit_sha: ${{ steps.head.outputs.sha }}
+          default_bump: patch
+          dry_run: true
       # A push made with GITHUB_TOKEN does not trigger a new workflow run, so this cannot loop
       - name: Commit version bump and tag
         id: commit
         env:
-          VERSION: ${{ steps.next.outputs.version }}
-          BUMP: ${{ steps.next.outputs.bump }}
+          VERSION: ${{ steps.next.outputs.new_version }}
+          EXISTING_TAG: ${{ steps.head.outputs.tag }}
         run: |
-          if [ "$BUMP" = "true" ]; then
-            npm version "$VERSION" --no-git-tag-version --allow-same-version
+          if [ -n "$EXISTING_TAG" ]; then
+            echo "Already released as $EXISTING_TAG"
+            VERSION="${EXISTING_TAG#v}"
+          elif [ -z "$VERSION" ]; then
+            echo "::error::No version computed"
+            exit 1
+          else
+            yarn version --new-version "$VERSION" --no-git-tag-version
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -am "chore(release): v$VERSION"
             git tag "v$VERSION"
             git push --atomic origin HEAD:main "v$VERSION"
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
