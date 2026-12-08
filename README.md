@@ -39,7 +39,7 @@ Follow these steps to set up the project locally.
 
 ### Prerequisites
 
-- Node.js (v18 or higher recommended)
+- Node.js 24 (the version is pinned in `.nvmrc`: run `nvm use`)
 - npm or yarn
 
 ### Installation
