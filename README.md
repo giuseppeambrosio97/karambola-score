@@ -69,6 +69,18 @@ Follow these steps to set up the project locally.
 
 The application will be available at `http://localhost:5173`.
 
+## 🏷️ Versioning
+
+Versions are computed automatically on every push to `main`, from the latest `v*` tag and the
+[Conventional Commits](https://www.conventionalcommits.org/) pushed since then:
+
+- `feat!:` or a `BREAKING CHANGE:` footer → major
+- `feat:` → minor
+- anything else → patch
+
+The workflow builds the app with that version, deploys it, then creates the tag and the GitHub release.
+The `version` field in `package.json` is a placeholder and must not be bumped by hand.
+
 ## 🤝 Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
